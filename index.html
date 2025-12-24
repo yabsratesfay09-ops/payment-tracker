@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Payment Tracker - Firebase</title>
+<style>
+body { font-family: Arial; padding:20px; }
+input, button { padding:6px; margin:4px; }
+table { width:100%; border-collapse:collapse; margin-top:15px; }
+th, td { border:1px solid #000; padding:6px; text-align:center; }
+th { background:#f0f0f0; }
+.paid { color:green; font-weight:bold; }
+.extra { color:blue; font-weight:bold; }
+button.delete { background:red; color:white; border:none; padding:4px 8px; cursor:pointer; }
+button.addpay, button.addorder { background:green; color:white; border:none; padding:4px 8px; cursor:pointer; }
+button.edit { background:orange; color:white; border:none; padding:4px 8px; cursor:pointer; }
+button.save { background:blue; color:white; border:none; padding:4px 8px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<h2>Daily Payment Tracker</h2>
+
+<input type="text" id="name" placeholder="Customer Name">
+<input type="number" id="total" placeholder="Order Amount">
+<input type="number" id="paid" placeholder="Paid Now">
+<button onclick="addCustomer()">Add Customer / Order</button>
+
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Total Bill</th>
+<th>Total Paid</th>
+<th>Remaining</th>
+<th>Extra</th>
+<th>Status</th>
+<th>Add Payment</th>
+<th>Add Order</th>
+<th>Edit</th>
+<th>Delete</th>
+</tr>
+</thead>
+<tbody id="tableBody"></tbody>
+</table>
+
+<h3>Total Collected Today: <span id="dayTotal">0</span></h3>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<script>
+// Your Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBLrx97nZ7c_S6lVna44DhFODyB2bEOylM",
+  authDomain: "important-8bb5a.firebaseapp.com",
+  databaseURL: "https://important-8bb5a-default-rtdb.firebaseio.com",
+  projectId: "important-8bb5a",
+  storageBucket: "important-8bb5a.appspot.com",
+  messagingSenderId: "1067663870924",
+  appId: "1:1067663870924:web:618ffef07f342357fdeb69",
+  measurementId: "G-FC288YM6TT"
+};
+
+// Initialize Firebase
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let customers = {};
+
+// Load data from Firebase
+function loadData() {
+    db.ref('customers').on('value', snapshot => {
+        customers = snapshot.val() || {};
+        renderTable();
+    });
+}
+loadData();
+
+// Save data to Firebase
+function saveData() {
+    db.ref('customers').set(customers);
+}
+
+// Add new customer / order
+function addCustomer() {
+    let name = document.getElementById("name").value.trim();
+    let total = Number(document.getElementById("total").value);
+    let paid = Number(document.getElementById("paid").value) || 0;
+
+    if(!name || total<=0) { alert("Enter valid name and order amount"); return; }
+
+    if(!customers[name]) customers[name] = { total:0, paid:0 };
+
+    customers[name].total += total;
+    customers[name].paid += paid;
+
+    saveData();
+    document.getElementById("name").value="";
+    document.getElementById("total").value="";
+    document.getElementById("paid").value="";
+}
+
+// Add payment
+function addMorePayment(name){
+    let input = document.getElementById("pay_"+name);
+    let amount = Number(input.value);
+    if(amount<=0){ alert("Enter valid payment"); return; }
+    customers[name].paid += amount;
+    saveData();
+}
+
+// Add order
+function addMoreOrder(name){
+    let input = document.getElementById("order_"+name);
+    let amount = Number(input.value);
+    if(amount<=0){ alert("Enter valid order"); return; }
+    customers[name].total += amount;
+    saveData();
+}
+
+// Edit customer
+function editCustomer(name){
+    let row = document.getElementById("row_"+name);
+    let c = customers[name];
+    row.innerHTML=`
+        <td><input type="text" id="editName_${name}" value="${name}"></td>
+        <td><input type="number" id="editTotal_${name}" value="${c.total}" style="width:70px"></td>
+        <td><input type="number" id="editPaid_${name}" value="${c.paid}" style="width:70px"></td>
+        <td></td><td></td><td></td><td></td><td></td>
+        <td><button class="save" onclick="saveEdit('${name}')">Save</button></td>
+        <td><button class="delete" onclick="deleteCustomer('${name}')">X</button></td>
+    `;
+}
+
+function saveEdit(oldName){
+    let newName = document.getElementById("editName_"+oldName).value.trim();
+    let newTotal = Number(document.getElementById("editTotal_"+oldName).value);
+    let newPaid = Number(document.getElementById("editPaid_"+oldName).value);
+    if(!newName || newTotal<0 || newPaid<0){ alert("Enter valid values"); return; }
+
+    if(newName!==oldName && customers[newName]){
+        customers[newName].total += newTotal;
+        customers[newName].paid += newPaid;
+        delete customers[oldName];
+    } else if(newName!==oldName){
+        customers[newName]={ total:newTotal, paid:newPaid };
+        delete customers[oldName];
+    } else {
+        customers[oldName].total=newTotal;
+        customers[oldName].paid=newPaid;
+    }
+    saveData();
+}
+
+// Delete customer
+function deleteCustomer(name){
+    if(confirm("Delete this customer?")){
+        delete customers[name];
+        saveData();
+    }
+}
+
+// Render table
+function renderTable(){
+    let body="", dayTotal=0;
+    for(let name in customers){
+        let c = customers[name];
+        let remaining = c.total - c.paid;
+        let extra = 0;
+        let status="Not Paid";
+        let cls="";
+
+        dayTotal += c.paid;
+
+        if(remaining<=0){
+            extra = Math.abs(remaining);
+            remaining=0;
+            status=extra>0?"EXTRA 💰":"PAID ✅";
+            cls=extra>0?"extra":"paid";
+        }
+
+        body+=`
+        <tr id="row_${name}">
+            <td>${name}</td>
+            <td>${c.total}</td>
+            <td>${c.paid}</td>
+            <td>${remaining}</td>
+            <td>${extra}</td>
+            <td class="${cls}">${status}</td>
+            <td>
+                <input type="number" id="pay_${name}" style="width:60px">
+                <button class="addpay" onclick="addMorePayment('${name}')">Add</button>
+            </td>
+            <td>
+                <input type="number" id="order_${name}" style="width:60px">
+                <button class="addorder" onclick="addMoreOrder('${name}')">Add Order</button>
+            </td>
+            <td><button class="edit" onclick="editCustomer('${name}')">Edit</button></td>
+            <td><button class="delete" onclick="deleteCustomer('${name}')">X</button></td>
+        </tr>`;
+    }
+    document.getElementById("tableBody").innerHTML=body;
+    document.getElementById("dayTotal").innerText=dayTotal;
+}
+</script>
+
+</body>
+</html>
+
+
+
+
